@@ -50,10 +50,24 @@ class KeyPainter(
             canvas.drawRoundRect(bounds, metrics.radius, metrics.radius, fill)
         }
 
-        // 锁定大写：在亮着的底色上再加右上角一个品牌色小点，和「只大写一次」分开
+        // 锁定大写：亮底色之外，再在 Shift 图标下方加一道短横（同谷歌拼音；与图标同色，深浅主题都看得见）
         if (shift == ShiftState.LOCKED && (key == Key.Shift || (key as? Key.Letter)?.flickShift == true)) {
-            fill.color = palette.brand
-            canvas.drawCircle(bounds.right - LOCK_DOT_INSET_DP * density, bounds.top + LOCK_DOT_INSET_DP * density, LOCK_DOT_DP * density, fill)
+            fill.color = palette.text
+            if (key == Key.Shift) {
+                val top = bounds.centerY() + 15 * density
+                canvas.drawRoundRect(
+                    bounds.centerX() - 8 * density, top, bounds.centerX() + 8 * density, top + 2.5f * density,
+                    1.5f * density, 1.5f * density, fill,
+                )
+            } else {
+                // 双拼的 `;` 键：小 Shift 图标在键面上方 0.22 处，短横跟着它
+                val iconCentre = bounds.top + bounds.height() * 0.22f
+                val top = iconCentre + 9 * density
+                canvas.drawRoundRect(
+                    bounds.centerX() - 4.5f * density, top, bounds.centerX() + 4.5f * density, top + 2f * density,
+                    1f * density, 1f * density, fill,
+                )
+            }
         }
 
         // 角标先画会把 ink 换成浅色，正文的颜色另存一份
@@ -82,8 +96,9 @@ class KeyPainter(
             }
 
             key is Key.Letter && key.hint.isNotEmpty() -> {
-                text(canvas, key.hint, 11f, palette.gloss, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
-                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.top + bounds.height() * belowHint)
+                // 下滑出符号：符号印在键面下方（同谷歌拼音的习惯），字母往上让位
+                text(canvas, key.hint, 11f, palette.gloss, bounds.centerX(), bounds.top + bounds.height() * hintBelow)
+                text(canvas, label, 21f, labelColor, bounds.centerX(), bounds.top + bounds.height() * aboveHint)
             }
 
             // 中英键：角上写按一下会切到哪种语言，长按换
@@ -95,6 +110,12 @@ class KeyPainter(
             key is Key.Digit -> {
                 text(canvas, key.digit.toString(), 11f, palette.faint, bounds.centerX(), bounds.top + bounds.height() * 0.24f)
                 text(canvas, label, 18f, palette.text, bounds.centerX(), bounds.top + bounds.height() * belowHint)
+            }
+
+            // 逗号句号这类带下滑字的键：本字上移（比字母再高一点），下缘小字印滑出的那半个标点（同字母键的角标）
+            key is Key.Text && key.flickChar != null && key.flickChar != key.text -> {
+                text(canvas, key.flickChar, 11f, palette.gloss, bounds.centerX(), bounds.top + bounds.height() * hintBelow)
+                text(canvas, label, 20f, labelColor, bounds.centerX(), bounds.top + bounds.height() * 0.34f)
             }
 
             else -> {
@@ -110,7 +131,7 @@ class KeyPainter(
         }
     }
 
-    /** 按下的键上方放大显示 [text]（缺省是键面的字，上滑时是要出的那个）；顶排的气泡会画到候选条上。 */
+    /** 按下的键上方放大显示 [text]（缺省是键面的字，下滑出符号时是要出的那个）；顶排的气泡会画到候选条上。 */
     fun drawBubble(canvas: Canvas, slot: KeySlot, viewWidth: Int, text: String = label(slot.key)) {
         val bounds = slot.bounds
         val grow = 7f * density
@@ -135,8 +156,8 @@ class KeyPainter(
     }
 
     private fun label(key: Key) = when (key) {
-        // 中文键盘一律画大写；英文跟着 Shift
-        is Key.Letter -> if (shift.on || chinese) key.label.uppercase() else key.label
+        // 字母跟随 Shift 状态画大小写（对齐谷歌拼音；中文组句里 Shift 不响应，键面照状态画）
+        is Key.Letter -> if (shift.on) key.label.uppercase() else key.label
         Key.Language -> languageLabel
         is Key.Enter -> enterLabel.orEmpty()
         else -> key.label
@@ -170,6 +191,10 @@ class KeyPainter(
     /** 带角标的键上主字的纵向位置（占键高的比例）：字放大时往下让一点，不顶到角标。 */
     private val belowHint = 0.6f + (textScale - 1f).coerceAtLeast(0f) * 0.15f
 
+    /** 下滑符号印在键面下缘的位置；字号档越大，字母往上让得越多。 */
+    private val hintBelow = 0.78f
+    private val aboveHint = 0.38f - (textScale - 1f).coerceAtLeast(0f) * 0.15f
+
     /** 键面字号只放大键上的主字；角标、双拼韵母这类小字（[HINT_MAX_SP] 以下）不跟，放大了会和主字挤在一起。 */
     private fun scaleOf(sp: Float) = if (sp > HINT_MAX_SP) textScale else 1f
 
@@ -179,7 +204,6 @@ class KeyPainter(
         const val HINT_MAX_SP = 11f
 
         /** 锁定大写的小点：半径与离键右上角的距离。 */
-        const val LOCK_DOT_DP = 3.5f
-        const val LOCK_DOT_INSET_DP = 9f
+        const val LOCK_LINE_HALF_DP = 8f
     }
 }

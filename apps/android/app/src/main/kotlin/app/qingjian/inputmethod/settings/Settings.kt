@@ -34,8 +34,10 @@ data class Settings(
     val voiceHoldSpace: Boolean,
     /** 全键盘拼音与英文键盘上手指划过字母连成一串（缺省关）。 */
     val swipeInput: Boolean,
-    /** 在键上往上一划上屏键上角标的数字或符号（缺省开），不用长按出气泡。 */
+    /** 在键上往下一划上屏键上角标的数字或符号（缺省开），不用长按出气泡。 */
     val flickSymbols: Boolean,
+    /** 自定义的字母键角标符号（字母 → 符号，没改过为空）；下滑出符号与键面角标都用这份。 */
+    val keyHints: Map<Char, String>,
     /** 长按字母键不滑直接抬手出大写（缺省关，出角标符号）；气泡照样弹，滑着选不受影响。 */
     val longPressUpper: Boolean,
     /** 在删除键上往上一划清掉光标前的全部文字（缺省开），候选条上给「撤销」。 */
@@ -79,6 +81,8 @@ data class Settings(
     val textSize: TextSize,
     /** 工具栏中间那排放的工具，按勾的先后排（#777）。 */
     val toolbar: List<ToolbarTool>,
+    /** 工具栏左端的青简图标（缺省开）；关了功能面板的入口挪到工具栏末尾。 */
+    val toolbarLogo: Boolean,
 ) {
     enum class Layout { QWERTY, NINE_KEY, ZHUYIN, SHUANGPIN, WUBI }
 
@@ -105,6 +109,7 @@ data class Settings(
         const val KEY_VOICE_HOLD_SPACE = "voice_hold_space"
         const val KEY_SWIPE_INPUT = "swipe_input"
         const val KEY_FLICK_SYMBOLS = "flick_symbols"
+        const val KEY_KEY_HINTS = "key_hints"
         const val KEY_LONG_PRESS_UPPER = "long_press_upper"
         const val KEY_SPACE_CURSOR = "space_cursor"
         const val KEY_FLICK_CLEAR = "flick_clear"
@@ -146,6 +151,8 @@ data class Settings(
         const val KEY_APPEARANCE = "appearance"
         const val KEY_TEXT_SIZE = "text_size"
         const val KEY_TOOLBAR = "toolbar"
+        const val KEY_TOOLBAR_LOGO = "toolbar_logo"
+        const val KEY_HINT_SCHEMES = "key_hint_schemes"
 
         /** 没选过时的主题，同 PC 的缺省主题。 */
         const val DEFAULT_THEME = "qingjian"
@@ -165,6 +172,58 @@ data class Settings(
         /** 学习语言的代码（`en`…，`off` 不显示译词）；App 的生词本与统计页也按它。 */
         fun learningLanguage(context: Context): String =
             preferences(context).getString(KEY_LEARNING_LANGUAGE, null) ?: SettingChoices.defaultLearningLanguage
+
+        /** 自定义角标符号存成 JSON（{"a":"，", …}，只收单字母的键）；坏数据当没设置。 */
+        fun parseKeyHints(json: String?): Map<Char, String> {
+            if (json.isNullOrEmpty()) return emptyMap()
+            return runCatching {
+                val obj = org.json.JSONObject(json)
+                obj.keys().asSequence()
+                    .filter { it.length == 1 }
+                    .map { it[0] to obj.optString(it) }
+                    .filter { (_, value) -> value.isNotEmpty() }
+                    .toMap()
+            }.getOrDefault(emptyMap())
+        }
+
+        /** 写回自定义角标符号（空 map 清掉这条设置，键盘跟着重建）。 */
+        fun saveKeyHints(context: Context, hints: Map<Char, String>) {
+            val json = if (hints.isEmpty()) null else hintsJson(hints)
+            preferences(context).edit().putString(KEY_KEY_HINTS, json).apply()
+        }
+
+        /** 下滑符号的命名方案（方案名 → 键 → 符号），存成 JSON。 */
+        fun parseHintSchemes(json: String?): Map<String, Map<Char, String>> = runCatching {
+            val obj = org.json.JSONObject(json ?: "{}")
+            obj.keys().asSequence().map { it to parseKeyHints(obj.getJSONObject(it).toString()) }.toMap()
+        }.getOrDefault(emptyMap())
+
+        /** 保存（或覆盖）一个命名方案。 */
+        fun saveHintScheme(context: Context, name: String, hints: Map<Char, String>) {
+            val schemes = parseHintSchemes(preferences(context).getString(KEY_HINT_SCHEMES, null)).toMutableMap()
+            schemes[name] = hints
+            preferences(context).edit().putString(KEY_HINT_SCHEMES, schemesJson(schemes)).apply()
+        }
+
+        /** 删除一个命名方案（全空时清掉这条设置）。 */
+        fun deleteHintScheme(context: Context, name: String) {
+            val schemes = parseHintSchemes(preferences(context).getString(KEY_HINT_SCHEMES, null)).toMutableMap()
+            schemes.remove(name)
+            val json = if (schemes.isEmpty()) null else schemesJson(schemes)
+            preferences(context).edit().putString(KEY_HINT_SCHEMES, json).apply()
+        }
+
+        private fun hintsJson(hints: Map<Char, String>): String {
+            val obj = org.json.JSONObject()
+            hints.forEach { (char, hint) -> obj.put(char.toString(), hint) }
+            return obj.toString()
+        }
+
+        private fun schemesJson(schemes: Map<String, Map<Char, String>>): String {
+            val root = org.json.JSONObject()
+            schemes.forEach { (name, hints) -> root.put(name, org.json.JSONObject(hintsJson(hints))) }
+            return root.toString()
+        }
 
         fun load(context: Context): Settings {
             val prefs = preferences(context)
@@ -186,6 +245,7 @@ data class Settings(
                 voiceHoldSpace = prefs.getBoolean(KEY_VOICE_HOLD_SPACE, true),
                 swipeInput = prefs.getBoolean(KEY_SWIPE_INPUT, false),
                 flickSymbols = prefs.getBoolean(KEY_FLICK_SYMBOLS, true),
+                keyHints = parseKeyHints(prefs.getString(KEY_KEY_HINTS, null)),
                 longPressUpper = prefs.getBoolean(KEY_LONG_PRESS_UPPER, false),
                 flickClear = prefs.getBoolean(KEY_FLICK_CLEAR, true),
                 spaceCursor = prefs.getBoolean(KEY_SPACE_CURSOR, true),
@@ -233,6 +293,7 @@ data class Settings(
                 appearance = Appearance.of(prefs.getString(KEY_APPEARANCE, null)),
                 textSize = TextSize.of(prefs.getString(KEY_TEXT_SIZE, null)),
                 toolbar = ToolbarTool.parse(prefs.getString(KEY_TOOLBAR, null)),
+                toolbarLogo = prefs.getBoolean(KEY_TOOLBAR_LOGO, true),
             )
         }
     }

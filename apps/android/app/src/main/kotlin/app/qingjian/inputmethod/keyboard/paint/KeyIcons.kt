@@ -10,7 +10,7 @@ import app.qingjian.inputmethod.keyboard.layout.Key
 object KeyIcons {
     private val path = Path()
 
-    /** Shift 键按 [shift] 画：亮着（单次或锁定）实心；锁定的小点由 [KeyPainter] 画在键角上。 */
+    /** Shift 键按 [shift] 画：亮着（单次或锁定）实心；锁定的短横由 [KeyPainter] 画在图标下方。 */
     fun draw(canvas: Canvas, key: Key, cx: Float, cy: Float, size: Float, paint: Paint, shift: ShiftState = ShiftState.OFF) {
         val build = when (key) {
             Key.Shift -> ::shift

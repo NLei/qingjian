@@ -16,10 +16,13 @@ object KeyboardLayout {
     /** 中文标点键：全角的样子与对应的半角字符；半角标点设置下键上印半角。 */
     private val PUNCTUATION = mapOf('，' to ',', '。' to '.', '？' to '?', '！' to '!', '：' to ':')
 
-    /** 中文键盘的一个标点键（[full] 是全角的样子），见 [Key.Text.punct]。 */
-    fun punct(full: Char, fullWidth: Boolean, weight: Float = 1f): Key.Text {
+    /**
+     * 中文键盘的一个标点键（[full] 是全角的样子），见 [Key.Text.punct]。
+     * [flick] 是往下滑出的字：中文的逗号句号滑出半角（打英文标点用）。
+     */
+    fun punct(full: Char, fullWidth: Boolean, weight: Float = 1f, flick: String? = null): Key.Text {
         val half = PUNCTUATION.getValue(full)
-        return Key.Text(if (fullWidth) full.toString() else half.toString(), weight, punct = half)
+        return Key.Text(if (fullWidth) full.toString() else half.toString(), weight, punct = half, flickChar = flick)
     }
 
     /** 不在组句时拼音列里放的标点；、和 … 没有对应的半角键，总是全角。 */
@@ -44,13 +47,37 @@ object KeyboardLayout {
 
     private fun letters(row: String, hints: String) = row.zip(hints) { char, hint -> Key.Letter(char, hint.toString()) }
 
-    /** 底排：两个切换键、逗号、空格、句号、中英、回车。中文的逗号句号走 Core 的标点转换（[fullWidth] 只管键上印什么）。 */
+    /** 字母键的缺省角标（拼音全键盘中文键帽，H J 是中文引号）；下滑符号设置页显示缺省值用。 */
+    fun defaultHint(char: Char): String = when (char) {
+        in "qwertyuiop" -> TOP_HINTS["qwertyuiop".indexOf(char)].toString()
+        in "asdfghjkl" -> MIDDLE_HINTS_ZH["asdfghjkl".indexOf(char)].toString()
+        in "zxcvbnm" -> BOTTOM_HINTS["zxcvbnm".indexOf(char)].toString()
+        else -> ""
+    }
+
+    /** 按设置覆盖字母键的角标符号（字母 → 符号，见 [Settings.keyHints]）；没有的键原样，键面与下滑出的字一起换。 */
+    fun withKeyHints(rows: List<List<Key>>, hints: Map<Char, String>): List<List<Key>> =
+        if (hints.isEmpty()) rows
+        else rows.map { row ->
+            row.map { key ->
+                val letter = key as? Key.Letter
+                val custom = letter?.let { hints[it.char] }
+                if (letter == null || custom == null) key
+                else Key.Letter(letter.char, custom, letter.initial, letter.finals, letter.weight, letter.flickShift)
+            }
+        }
+
+    /** 底排：两个切换键、逗号、空格、句号、中英、回车。中文的逗号句号走 Core 的标点转换（[fullWidth] 只管键上印什么）；
+     *  逗号句号键往下滑出对面那半个：中文滑出半角、英文滑出全角。 */
     private fun bottomRow(first: Key, second: Key, chinese: Boolean, fullWidth: Boolean = true) = listOf(
         first,
         second,
-        if (chinese) punct('，', fullWidth) else Key.Text(","),
+        // 半角标点设置下键面已是半角，滑出的还是它，就不带下滑字
+        if (chinese) punct('，', fullWidth, flick = if (fullWidth) "," else null)
+        else Key.Text(",", flickChar = "，"),
         Key.Space(),
-        if (chinese) punct('。', fullWidth) else Key.Text("."),
+        if (chinese) punct('。', fullWidth, flick = if (fullWidth) "." else null)
+        else Key.Text(".", flickChar = "。"),
         Key.Language,
         Key.Enter(),
     )

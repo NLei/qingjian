@@ -2,7 +2,6 @@ package app.qingjian.inputmethod.service.input
 
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import app.qingjian.inputmethod.core.Engine
@@ -100,9 +99,6 @@ class Composer(private val engine: Engine, private val host: Host) {
     val japanese: Boolean get() = language == Language.JAPANESE
 
     private val english: Boolean get() = language == Language.ENGLISH
-
-    /** 上次点 Shift 的时刻，两次点得够近就锁定。 */
-    private var lastShiftTap = 0L
 
     /** 键盘停在哪一页：字母、常用符号页（英文 !?#）、数字键盘（123）。 */
     enum class Page { LETTERS, SYMBOLS, NUMBERS }
@@ -552,15 +548,13 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     private fun settle() = if (zhuyin) selectFirst() else apply(engine.commitRaw())
 
-    /** 点 Shift：灭 → 单次；单次时紧接着再点 → 锁定，隔久了再点 → 灭；锁定时点 → 灭。 */
+    /** 点 Shift：灭 → 单次（打一个字母回小写）；再点一次 → 锁定（不限时间，同谷歌拼音）；锁定时点 → 灭。 */
     private fun toggleShift() {
-        val now = SystemClock.uptimeMillis()
         host.shift = when (host.shift) {
             ShiftState.OFF -> ShiftState.ONCE
-            ShiftState.ONCE -> if (now - lastShiftTap < DOUBLE_TAP_MS) ShiftState.LOCKED else ShiftState.OFF
+            ShiftState.ONCE -> ShiftState.LOCKED
             ShiftState.LOCKED -> ShiftState.OFF
         }
-        lastShiftTap = now
     }
 
     /** 出过一个字母：单次的 Shift 熄掉，锁定的留着。 */
@@ -685,9 +679,6 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private companion object {
         const val SEPARATOR_DIGIT = '1'
-
-        /** 两次点 Shift 间隔在这以内算双击（锁定大写）。 */
-        const val DOUBLE_TAP_MS = 350L
 
         /** 云联想给的光标前后文：Engine 会按观察窗口再裁（前 64、后 32）。 */
         const val SURROUNDING_BEFORE = 64

@@ -126,9 +126,9 @@ class KeyboardView(
     private val spaceHold = Runnable { onSpaceHold() }
 
     /**
-     * 可能是上滑的那根手指与它落下的键（[Key.flick]，开着「上滑输入」时）；-1 是没在看。
-     * 往上划过 [FLICK_DP] 且一路都在往上的扇形里（[FLICK_SLOPE]）就 [flickArmed]，抬手出上滑的字，不出键本身、也不算滑行；
-     * 中途偏出扇形就 [flickBroken]，这一笔不再当上滑。
+     * 可能是划出角标符号的那根手指与它落下的键（[Key.flick]，开着「上滑输入」时）；-1 是没在看。
+     * 往下划过 [FLICK_DP] 且一路都在往下的扇形里（[FLICK_SLOPE]）就 [flickArmed]，抬手出角标的字，不出键本身、也不算滑行；
+     * 中途偏出扇形就 [flickBroken]，这一笔不再当下滑。
      */
     private var flickPointer = -1
     private var flickSlot: KeySlot? = null
@@ -136,6 +136,9 @@ class KeyboardView(
     private var flickY = 0f
     private var flickArmed = false
     private var flickBroken = false
+
+    /** 角标符号键往下滑出符号；删除键清空与双拼 Shift 仍往上划。 */
+    private var flickDown = false
 
     /** 这一套键位能不能滑行（全键盘拼音与英文键盘，服务按当前键盘设）；还要设置里开着「滑行输入」。 */
     var swipeLayout = false
@@ -261,6 +264,7 @@ class KeyboardView(
                     flickY = event.getY(index)
                     flickArmed = false
                     flickBroken = false
+                    flickDown = flickGoesDown(slot.key)
                 }
                 tapFeedback()
                 when {
@@ -369,11 +373,16 @@ class KeyboardView(
         (settings.flickSymbols && key.flick != null) ||
         (settings.flickClear && key == Key.Backspace)
 
+    /** 符号键（带角标的字母键与带下滑字的标点键，双拼 Shift 键除外）往下滑出符号；删除键清空与双拼 Shift 仍往上划。 */
+    private fun flickGoesDown(key: Key) = settings.flickSymbols &&
+        ((key as? Key.Letter)?.let { !it.flickShift && it.flick != null } == true ||
+            (key as? Key.Text)?.flick != null)
+
     /**
-     * 上滑的那根手指挪动：只看方向不看落在哪一列，单手拇指划出的斜线也算（#882）。
-     * 一离开按下的那一点就得在往上的扇形里，往上划够 [FLICK_DP] 算上滑；中途偏出扇形（横着走、往下、拐弯）就作废，
-     * 交给滑行（[SwipeTrail]）或点按，所以跨键的滑行不会被当成上滑。
-     * 刚往上走就撤掉等着的长按：慢慢往斜上划时长按先到点弹出气泡，手指再一歪就选上了气泡左边的大写。
+     * 划出角标符号的那根手指挪动：只看方向不看落在哪一列，单手拇指划出的斜线也算（#882）。
+     * 一离开按下的那一点就得在手势方向的扇形里，符号键往下划够 [FLICK_DP] 算下滑（删除键清空与双拼 Shift 仍往上）；
+     * 中途偏出扇形（横着走、逆着方向、拐弯）就作废，交给滑行（[SwipeTrail]）或点按，所以跨键的滑行不会被当成下滑。
+     * 刚顺着方向走就撤掉等着的长按：慢慢往斜下划时长按先到点弹出气泡，手指再一歪就选上了气泡左边的项。
      */
     private fun trackFlick(event: MotionEvent) {
         if (flickSlot == null || flickBroken) return
@@ -385,11 +394,12 @@ class KeyboardView(
 
     private fun followFlick(x: Float, y: Float) {
         if (flickBroken) return
-        val up = flickY - y
+        // 统一成「沿手势方向」的距离再判扇形：符号键是往下，删除键清空与双拼 Shift 是往上
+        val along = if (flickDown) y - flickY else flickY - y
         val side = abs(x - flickX)
         // 按下附近的抖动不算方向
-        if (hypot(x - flickX, up) < metrics.density * TRACK_SLOP_DP) return
-        if (up <= 0f || side > up * FLICK_SLOPE) {
+        if (hypot(x - flickX, along) < metrics.density * TRACK_SLOP_DP) return
+        if (along <= 0f || side > along * FLICK_SLOPE) {
             flickBroken = true
             flickArmed = false
             return
@@ -398,7 +408,7 @@ class KeyboardView(
             timer.removeCallbacks(longPress)
             longPressPointer = -1
         }
-        flickArmed = up > metrics.density * FLICK_DP
+        flickArmed = along > metrics.density * FLICK_DP
         // 删除键往上划够了：不再连删，抬手清空
         if (flickArmed && flickSlot?.key == Key.Backspace) timer.removeCallbacks(repeatBackspace)
     }
@@ -408,11 +418,14 @@ class KeyboardView(
         flickSlot = null
         flickArmed = false
         flickBroken = false
+        flickDown = false
     }
 
     private fun flick(key: Key) = when {
         key == Key.Backspace -> listener.onClearBefore()
         (key as? Key.Letter)?.flickShift == true -> listener.onKey(Key.Shift)
+        // 标点键滑出的是明确要的那半个标点，直接上屏，不走长按气泡的选中路径（免得再被全角转换）
+        key is Key.Text && key.flickChar != null -> listener.onKey(Key.Text(key.flickChar))
         else -> key.flick?.let(listener::onKeyChoice)
     }
 
@@ -550,12 +563,12 @@ class KeyboardView(
         const val VOICE_HOLD_MS = 400L
         const val TRACK_SLOP_DP = 10f
 
-        /** 往上划多远算上滑：点按时手指一般挪不到 10dp，再长短距离一划就够不着。 */
+        /** 顺着方向划多远算划出符号：点按时手指一般挪不到 10dp，再长短距离一划就够不着。 */
         const val FLICK_DP = 18f
 
         /**
-         * 上滑的扇形：横向挪的不超过往上的这么多倍，约偏离竖直 50°（tan 50° ≈ 1.2），比横竖一样多（45°）再宽一点，
-         * 给单手拇指的斜线留余量；再宽就和往斜上走的滑行分不开了。
+         * 划出符号的扇形：横向挪的不超过沿方向的这么多倍，约偏离竖直 50°（tan 50° ≈ 1.2），比横竖一样多（45°）再宽一点，
+         * 给单手拇指的斜线留余量；再宽就和往斜下走的滑行分不开了。
          */
         const val FLICK_SLOPE = 1.2f
         const val CURSOR_STEP_DP = 14f

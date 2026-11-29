@@ -10,8 +10,8 @@ import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.TextSize
 
 /**
- * 键盘二级页：管键盘本身——尺寸（高度、全面屏适配与两个角）、按键（震动、键面字号、气泡、符号面板布局）、
- * 手势（滑行、上滑、空格挪光标、长按空格说话、换语言保留中文），另有游戏键盘一页。改了马上写设置，开着的键盘跟着重建。
+ * 键盘二级页：管键盘本身——尺寸（高度、全面屏适配与两个角）、按键（震动、键面字号、气泡、青简图标、符号面板布局）、
+ * 手势（滑行、下滑出符号与符号自定义、空格挪光标、长按空格说话、换语言保留中文），另有游戏键盘一页。改了马上写设置，开着的键盘跟着重建。
  */
 class KeyboardSettingsActivity : PageActivity() {
     override val title = R.string.page_keyboard
@@ -44,6 +44,10 @@ class KeyboardSettingsActivity : PageActivity() {
                 ui.toggle(R.string.popup_title, R.string.popup_note, settings.keyPopup) {
                     prefs.edit().putBoolean(Settings.KEY_POPUP, it).apply()
                 },
+                ui.toggle(R.string.toolbar_logo_title, R.string.toolbar_logo_note, settings.toolbarLogo) {
+                    prefs.edit().putBoolean(Settings.KEY_TOOLBAR_LOGO, it).apply()
+                    rebuild()
+                },
                 arrangementPicker(settings),
                 footer = R.string.arrangement_note,
             ),
@@ -54,6 +58,9 @@ class KeyboardSettingsActivity : PageActivity() {
                 },
                 ui.toggle(R.string.flick_symbols_title, R.string.flick_symbols_note, settings.flickSymbols) {
                     prefs.edit().putBoolean(Settings.KEY_FLICK_SYMBOLS, it).apply()
+                },
+                ui.link(R.string.key_hints_entry, keyHintsValue()) {
+                    startActivity(Intent(this, KeyHintsActivity::class.java))
                 },
                 ui.toggle(R.string.long_press_upper_title, R.string.long_press_upper_note, settings.longPressUpper) {
                     prefs.edit().putBoolean(Settings.KEY_LONG_PRESS_UPPER, it).apply()
@@ -84,6 +91,13 @@ class KeyboardSettingsActivity : PageActivity() {
     override fun onRestart() {
         super.onRestart()
         rebuild()
+    }
+
+    /** 入口行右边的值：设了几个键的自定义角标。 */
+    private fun keyHintsValue(): String {
+        val count = Settings.load(this).keyHints.size
+        return if (count == 0) getString(R.string.key_hints_entry_value_default)
+        else getString(R.string.key_hints_entry_value_custom, count)
     }
 
     /** 震动开关与强度合成一个分段：关 / 轻 / 标准 / 重；关掉时强度保留，再打开回到原来的。 */

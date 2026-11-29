@@ -13,8 +13,9 @@ import app.qingjian.inputmethod.settings.ToolbarTool
 import app.qingjian.inputmethod.theme.Palette
 
 /**
- * 不在组句时候选条的样子：左边 logo 进功能面板、右边收起键盘，两头固定、各隔一道竖线，宽度一样；
- * 中间是用户定制的 [tools]，一屏最多放 [VISIBLE_SLOTS] 个，多出来的横着滑出来，不满时平分中间那段。
+ * 不在组句时候选条的样子：左边 logo 进功能面板（「显示青简图标」关了就不画、不占位）、右边收起键盘，
+ * 两头固定、各隔一道竖线，宽度一样；中间是用户定制的 [tools]，一屏最多放 [VISIBLE_SLOTS] 个，
+ * 多出来的横着滑出来，不满时平分中间那段。
  */
 class Toolbar(
     context: Context,
@@ -22,9 +23,10 @@ class Toolbar(
     private val density: Float,
     private val barHeight: Float,
     private val tools: List<ToolbarTool>,
+    showLogo: Boolean,
 ) {
     private val logo = context.getDrawable(R.drawable.ic_brand)
-    private val logoSlot = 62f * density
+    private val logoSlot = if (showLogo) 62f * density else 0f
     private val hideSlot = 62f * density
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint().apply { color = palette.faint }
@@ -87,14 +89,16 @@ class Toolbar(
     fun draw(canvas: Canvas, viewWidth: Int) {
         val cy = barHeight / 2
         drawCard(canvas, viewWidth)
-        // 与 Windows 托盘同一张品牌标
-        val logoSize = (30 * density).toInt()
-        val logoCentre = (logoSlot / 2).toInt()
-        logo?.setBounds(
-            logoCentre - logoSize / 2, (cy - logoSize / 2).toInt(),
-            logoCentre + logoSize / 2, (cy + logoSize / 2).toInt(),
-        )
-        logo?.draw(canvas)
+        // 与 Windows 托盘同一张品牌标；「显示青简图标」关了不画
+        if (logoSlot > 0f) {
+            val logoSize = (30 * density).toInt()
+            val logoCentre = (logoSlot / 2).toInt()
+            logo?.setBounds(
+                logoCentre - logoSize / 2, (cy - logoSize / 2).toInt(),
+                logoCentre + logoSize / 2, (cy + logoSize / 2).toInt(),
+            )
+            logo?.draw(canvas)
+        }
 
         stroke.color = palette.gloss
         val slot = middleSlot(viewWidth)
@@ -106,7 +110,7 @@ class Toolbar(
         }
         canvas.restore()
         line.strokeWidth = density
-        canvas.drawLine(logoSlot, cy - 12 * density, logoSlot, cy + 12 * density, line)
+        if (logoSlot > 0f) canvas.drawLine(logoSlot, cy - 12 * density, logoSlot, cy + 12 * density, line)
         canvas.drawLine(divider, cy - 12 * density, divider, cy + 12 * density, line)
         PanelIcons.draw(canvas, Icon.HIDE, viewWidth - hideSlot / 2, cy, 24 * density, stroke)
     }

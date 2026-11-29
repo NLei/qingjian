@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 并排装的调试版（-PsideBySide）换个名字，和正式版分得清 -->
+<!-- 并排装的调试版（现在是 debug 包固定并排装）换个名字，和正式版分得清 -->
 <resources>
     <string name="app_name">青简测试</string>
+    <!-- 系统输入法选择器里按 subtype 名显示，带上应用名才分得清是哪一份青简 -->
+    <string name="subtype_pinyin">青简测试-拼音</string>
 </resources>

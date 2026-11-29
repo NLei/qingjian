@@ -29,6 +29,8 @@ class CandidateBarView(
     private val source: StripSource,
     /** 工具栏中间那排放的工具（用户定制的）。 */
     tools: List<ToolbarTool>,
+    /** 工具栏左端画不画青简图标；关了把「功能面板」补到工具栏末尾，入口始终在。 */
+    showLogo: Boolean,
     private val listener: Listener,
 ) : View(context) {
     interface Listener {
@@ -62,7 +64,11 @@ class CandidateBarView(
     private val density = resources.displayMetrics.density
     val barHeight = 62f * density * maxOf(1f, textScale)
     private val strip = CandidateStrip(density, barHeight, textScale, palette.gloss)
-    private val toolbar = Toolbar(context, palette, density, barHeight, tools)
+    private val toolbar = Toolbar(
+        context, palette, density, barHeight,
+        if (!showLogo && ToolbarTool.FUNCTIONS !in tools) tools + ToolbarTool.FUNCTIONS else tools,
+        showLogo,
+    )
     private val resizeHandle = ResizeHandle(
         palette, density, barHeight,
         onDrag = listener::onResizeDrag,

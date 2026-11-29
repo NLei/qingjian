@@ -49,11 +49,9 @@ android {
 
     buildTypes {
         debug {
-            // 手机上装着发版签名的包时并排装调试版（-PsideBySide），不用卸载、不丢数据；改叫「青简测试」，桌面与输入法列表里分得清
-            if (project.hasProperty("sideBySide")) {
-                applicationIdSuffix = ".dev"
-                versionNameSuffix = "-test"
-            }
+            // 调试版固定并排装（包名多 .dev、叫「青简测试」），不用卸载、不丢数据，与发版签名的包分得清；要出官方调试包删掉这三行即可
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-test"
         }
         release {
             isMinifyEnabled = false
@@ -70,7 +68,8 @@ android {
         jniLibs.srcDir(nativeLibs)
         assets.srcDir(bundledAssets)
     }
-    if (project.hasProperty("sideBySide")) sourceSets["debug"].res.srcDir("src/sideBySide/res")
+    // 调试版并排装：应用名换「青简测试」（见 src/sideBySide/res）
+    sourceSets["debug"].res.srcDir("src/sideBySide/res")
 }
 
 kotlin {

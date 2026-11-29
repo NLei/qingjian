@@ -17,6 +17,7 @@ enum class ToolbarTool(val label: String, val icon: Icon) {
     PHRASES("常用语", Icon.PHRASES),
     SWITCH_INPUT_METHOD("切换输入法", Icon.GLOBE),
     SETTINGS("设置", Icon.SETTINGS),
+    FUNCTIONS("功能面板", Icon.TUNE),
     ;
 
     companion object {

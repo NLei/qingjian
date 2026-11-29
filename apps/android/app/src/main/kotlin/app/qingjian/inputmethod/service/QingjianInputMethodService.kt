@@ -372,20 +372,23 @@ class QingjianInputMethodService :
         keyboard.swipeLayout = composer.page == Composer.Page.LETTERS && (
             editor?.lettersOnly == true || (!composer.nineKey && !composer.zhuyin && !composer.shuangpin && !composer.wubi && !composer.japanese)
         )
+        // 自定义角标符号：字母键的角标按设置覆盖（下滑出的字与键面一起换）
+        fun setRows(rows: List<List<Key>>, side: Boolean = false) =
+            keyboard.setRows(KeyboardLayout.withKeyHints(rows, settings.keyHints), side)
         when {
-            composer.page == Composer.Page.NUMBERS -> keyboard.setRows(KeyboardLayout.numbers(), side = true)
-            composer.page == Composer.Page.SYMBOLS -> keyboard.setRows(KeyboardLayout.symbols(composer.chinese, fullWidth))
+            composer.page == Composer.Page.NUMBERS -> setRows(KeyboardLayout.numbers(), side = true)
+            composer.page == Composer.Page.SYMBOLS -> setRows(KeyboardLayout.symbols(composer.chinese, fullWidth))
             // 常用语的输入码只收字母，九宫格、注音打不出来，换成英文全键盘
-            editor?.lettersOnly == true -> keyboard.setRows(KeyboardLayout.qwerty(chinese = false))
-            composer.nineKey -> keyboard.setRows(KeyboardLayout.nineKey(), side = true)
-            composer.zhuyin -> keyboard.setRows(KeyboardLayout.zhuyin(fullWidth))
-            composer.shuangpin -> keyboard.setRows(
+            editor?.lettersOnly == true -> setRows(KeyboardLayout.qwerty(chinese = false))
+            composer.nineKey -> setRows(KeyboardLayout.nineKey(), side = true)
+            composer.zhuyin -> setRows(KeyboardLayout.zhuyin(fullWidth))
+            composer.shuangpin -> setRows(
                 KeyboardLayout.shuangpin(
                     Shuangpin.keycaps(composer.shuangpinScheme), composer.shuangpinScheme, fullWidth,
                     hints = settings.shuangpinHints,
                 ),
             )
-            else -> keyboard.setRows(KeyboardLayout.qwerty(composer.chinese, composer.japanese, fullWidth))
+            else -> setRows(KeyboardLayout.qwerty(composer.chinese, composer.japanese, fullWidth))
         }
         showSideItems(emptyList())
     }
@@ -444,6 +447,7 @@ class QingjianInputMethodService :
         ToolbarTool.PHRASES -> openPanel(PanelKind.PHRASES)
         ToolbarTool.SWITCH_INPUT_METHOD -> switchInputMethod()
         ToolbarTool.SETTINGS -> openSettings()
+        ToolbarTool.FUNCTIONS -> openFunctions()
     }
 
     override fun openFunctions() = openPanel(PanelKind.FUNCTIONS)

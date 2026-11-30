@@ -15,14 +15,16 @@ import app.qingjian.inputmethod.panel.base.PanelIcons.Icon
 import app.qingjian.inputmethod.panel.base.PanelView
 import app.qingjian.inputmethod.panel.base.Tabs
 import app.qingjian.inputmethod.popup.ChoicePopup
+import app.qingjian.inputmethod.settings.ReturnSide
+import app.qingjian.inputmethod.settings.SymbolDensity
+import app.qingjian.inputmethod.settings.SymbolScrollbar
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
  * 符号与表情面板，内容是 Core 的面板目录（[Catalog]），点一格上屏。
- * - 符号：不要表头，细线分格，偶数列（成对的括号引号在目录里从偶数位起，不会被拆到两行）；右边一列 返回 / 删除 / 锁定，
- *   没锁上屏一个就回键盘；底下横排分类。[leftThumb]（左手布局）时分类竖排在左边一列、左下角是返回，右边一列只剩删除 / 锁定。
+ * - 符号：细线分格，底栏左边返回、右边横排分类，右列删除 / 锁定；括号与引号成对排版。
  * - 表情：表头是 Emoji / 颜文字 两大类，底下横排小类，右下角删除；上屏后留在面板里接着选。
  * - 在网格上左右滑换到相邻的分类，网格跟着手指走；表情滑过最后一个小类接到颜文字。
  */
@@ -33,12 +35,12 @@ class CatalogPanel(
     actions: PanelActions,
     headerHeight: Float,
     kind: PanelKind,
-    leftThumb: Boolean,
+    private val density: SymbolDensity,
+    private val returnSide: ReturnSide,
+    private val scrollbarMode: SymbolScrollbar,
+    private val pairLayout: Boolean,
 ) : PanelView(context, palette, actions, headerHeight) {
     private val symbols = kind == PanelKind.SYMBOLS
-
-    /** 分类竖排在左边一列（左手布局的符号面板）。 */
-    private val leftColumn = symbols && leftThumb
 
     override val hasHeader get() = !symbols
 
@@ -55,9 +57,6 @@ class CatalogPanel(
     private val grid = RectF()
     private val bottom = RectF()
     private val side = RectF()
-
-    /** 左手布局：左边一列的分类与左下角的返回。 */
-    private val categoryColumn = RectF()
     private val back = RectF()
     private val keyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -67,6 +66,7 @@ class CatalogPanel(
     private val pressedCell = RectF()
     private val scratch = RectF()
     private val bubble = RectF()
+    private val scrollbar = RectF()
     private var downX = 0f
     private var downY = 0f
     private var holdRawX = 0f
@@ -77,19 +77,28 @@ class CatalogPanel(
     private val location = IntArray(2)
 
     private val gridScroll = scrollable(false) { x, y -> grid.contains(x, y) }
+    private var cells: List<List<Cell>> = emptyList()
+    private var contentHeight = 0f
+    private var pendingScroll: Float? = null
 
     private val top = Tabs(ink, scrollable(true) { _, _ -> false }, Tabs.Style.UNDERLINE).apply {
         labels = listOf("Emoji", "颜文字")
         selected = emojiTop
     }
 
-    private val categories = if (leftColumn) {
-        Tabs(ink, scrollable(false) { x, y -> categoryColumn.contains(x, y) }, Tabs.Style.COLUMN)
-    } else {
-        Tabs(ink, scrollable(true) { x, y -> bottomTabsContain(x, y) }, Tabs.Style.PILL)
-    }.apply {
+    private val categories = Tabs(ink, scrollable(true) { x, y -> bottomTabsContain(x, y) }, Tabs.Style.PILL).apply {
         labels = sections().map { it.name }
         selected = (if (symbols) symbolSection else emojiSection).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+    }
+
+    private enum class Action { BACK, DELETE, LOCK }
+
+    private var pressedAction: Action? = null
+    private var scrollbarAlpha = 0f
+    private var scrollbarHinted = false
+    private val hideScrollbar = Runnable {
+        scrollbarAlpha = 0f
+        invalidate()
     }
 
     /** 当前大类下的分类：符号就是全部；表情看顶上选的是 Emoji 还是颜文字。 */
@@ -101,43 +110,70 @@ class CatalogPanel(
 
     private val section get() = sections().getOrNull(categories.selected)
 
-    private fun bottomTabsContain(x: Float, y: Float) = y > bottom.top && x < bottom.right - ink.dp(BOTTOM_KEY_DP)
+    private fun bottomTabsContain(x: Float, y: Float): Boolean {
+        if (y <= bottom.top) return false
+        val left = when {
+            !symbols -> bottom.left
+            returnSide == ReturnSide.LEFT -> back.right
+            else -> bottom.left
+        }
+        val right = when {
+            !symbols -> bottom.right - ink.dp(BOTTOM_KEY_DP)
+            returnSide == ReturnSide.RIGHT -> back.left
+            else -> bottom.right
+        }
+        return x >= left && x < right
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val bottomHeight = ink.dp(BOTTOM_DP)
         bottom.set(0f, h - bottomHeight, w.toFloat(), h.toFloat())
-        if (leftColumn) {
-            // 没有底排：左列分类 + 左下返回，中间网格，右列删除 / 锁定，都占满整高
-            val sideWidth = w / SIDE_FRACTION
-            bottom.set(0f, h.toFloat(), w.toFloat(), h.toFloat())
-            categoryColumn.set(0f, 0f, sideWidth, h - bottomHeight)
-            back.set(0f, h - bottomHeight, sideWidth, h.toFloat())
-            side.set(w - sideWidth, 0f, w.toFloat(), h.toFloat())
-            grid.set(sideWidth, 0f, side.left, h.toFloat())
-            categories.setBounds(categoryColumn.left, categoryColumn.top, categoryColumn.right, categoryColumn.bottom)
-        } else if (symbols) {
+        if (symbols) {
             side.set(w - w / SIDE_FRACTION, 0f, w.toFloat(), h - bottomHeight)
             grid.set(0f, 0f, side.left, h - bottomHeight)
+            if (returnSide == ReturnSide.LEFT) {
+                back.set(bottom.left, bottom.top, bottom.left + ink.dp(BOTTOM_KEY_DP), bottom.bottom)
+                categories.setBounds(back.right, bottom.top, bottom.right, bottom.bottom)
+            } else {
+                back.set(bottom.right - ink.dp(BOTTOM_KEY_DP), bottom.top, bottom.right, bottom.bottom)
+                categories.setBounds(bottom.left, bottom.top, back.left, bottom.bottom)
+            }
         } else {
             grid.set(0f, headerHeight, w.toFloat(), h - bottomHeight)
+            back.set(0f, 0f, 0f, 0f)
+            categories.setBounds(bottom.left, bottom.top, bottom.right - ink.dp(BOTTOM_KEY_DP), bottom.bottom)
         }
         gridScroll.reset()
+        pendingScroll = if (symbols) symbolOffsets[categories.selected] else null
+        scrollbarHinted = false
+        when (scrollbarMode) {
+            SymbolScrollbar.ALWAYS -> scrollbarAlpha = 1f
+            SymbolScrollbar.HIDDEN -> {
+                removeCallbacks(hideScrollbar)
+                scrollbarAlpha = 0f
+            }
+
+            SymbolScrollbar.AUTO -> Unit
+        }
     }
 
-    /** 一行几格：emoji 八格；符号一字一格六格（网格窄了四格），宽的（颜文字、单位）四格或两格，总是偶数。 */
+    /** 一行几格：emoji 八格；符号按密度，宽内容退到四格或两格，窄屏再收一档。 */
     private fun columns(): Int {
         val section = section ?: return 1
         if (!symbols) return if (section.name == Catalog.KAOMOJI) 3 else 8
         val widest = section.items.maxOfOrNull { item -> item.sumOf { if (it.code < 0x80) 6 else 10 } } ?: 10
-        return when {
-            widest <= 20 -> if (grid.width() / 6 >= ink.dp(MIN_CELL_DP)) 6 else 4
+        val maximum = when {
+            widest <= 20 -> density.columns
             widest <= 50 -> 4
             else -> 2
         }
+        val fitted = (grid.width() / ink.dp(MIN_CELL_DP)).toInt().coerceAtLeast(2)
+        val usable = if (maximum == 4) fitted / 2 * 2 else fitted
+        return minOf(maximum, usable).coerceAtLeast(2)
     }
 
     private fun rowHeight(columns: Int) = when {
-        symbols -> grid.height() / 4
+        symbols -> grid.height() / density.rows
         columns == 8 -> grid.width() / 8
         else -> ink.dp(52f)
     }
@@ -155,11 +191,17 @@ class CatalogPanel(
         val columns = columns()
         val cellWidth = grid.width() / columns
         val rowHeight = rowHeight(columns)
-        val rows = (items.size + columns - 1) / columns
-        gridScroll.max = rows * rowHeight - grid.height()
+        cells = layoutCells(items, columns)
+        contentHeight = cells.size * rowHeight
+        gridScroll.max = contentHeight - grid.height()
+        pendingScroll?.let {
+            gridScroll.drag(it)
+            pendingScroll = null
+        }
         val textSize = when {
             !symbols && columns == 8 -> 27f
-            columns >= 5 -> 22f
+            symbols && columns <= 2 -> 16f
+            symbols -> (rowHeight / ink.density * 0.38f).coerceIn(16f, 22f)
             else -> 16f
         }
         canvas.save()
@@ -167,12 +209,11 @@ class CatalogPanel(
         canvas.translate(swipeDx, 0f)
         val first = (gridScroll.offset / rowHeight).toInt()
         val last = ((gridScroll.offset + grid.height()) / rowHeight).toInt()
-        for (row in first..minOf(last, rows - 1)) {
+        for (row in first..minOf(last, cells.lastIndex)) {
             val y = grid.top + row * rowHeight - gridScroll.offset
-            for (column in 0 until columns) {
-                val item = items.getOrNull(row * columns + column) ?: break
-                val cx = grid.left + cellWidth * (column + 0.5f)
-                ink.text(canvas, item, textSize, palette.text, cx, y + rowHeight / 2, maxWidth = cellWidth - ink.dp(8f))
+            for (cell in cells[row]) {
+                val cx = grid.left + cellWidth * (cell.column + 0.5f)
+                ink.text(canvas, cell.item, textSize, palette.text, cx, y + rowHeight / 2, maxWidth = cellWidth - ink.dp(8f))
             }
             if (symbols) ink.line(canvas, grid.left, y + rowHeight, grid.right, y + rowHeight, palette.faint)
         }
@@ -183,73 +224,141 @@ class CatalogPanel(
             }
         }
         canvas.restore()
+        if (symbols && gridScroll.max > 0f && scrollbarMode != SymbolScrollbar.HIDDEN) {
+            if (scrollbarMode == SymbolScrollbar.ALWAYS) {
+                scrollbarAlpha = 1f
+            } else if (!scrollbarHinted) {
+                scrollbarHinted = true
+                post { showScrollbar() }
+            }
+            drawScrollbar(canvas)
+        }
+    }
+
+    /** 括号与引号作为两个相邻格子的整体，奇数列时剩下一个位置就换到下一行。 */
+    private fun layoutCells(items: List<String>, columns: Int): List<List<Cell>> {
+        if (!symbols || !pairLayout) return items.chunked(columns).mapIndexed { row, items ->
+            items.mapIndexed { column, item -> Cell(item, column) }
+        }
+        val rows = mutableListOf<MutableList<Cell>>()
+        var row = mutableListOf<Cell>()
+        var column = 0
+        var index = 0
+        while (index < items.size) {
+            val mate = SYMBOL_PAIRS[items[index]]
+            val paired = mate != null && items.getOrNull(index + 1) == mate
+            val width = if (paired) 2 else 1
+            if (column + width > columns) {
+                rows += row
+                row = mutableListOf()
+                column = 0
+            }
+            row += Cell(items[index], column)
+            column += 1
+            index += 1
+            if (paired) {
+                row += Cell(items[index], column)
+                column += 1
+                index += 1
+            }
+        }
+        if (row.isNotEmpty()) rows += row
+        return rows
+    }
+
+    private fun drawScrollbar(canvas: Canvas) {
+        val trackTop = grid.top + ink.dp(4f)
+        val trackBottom = grid.bottom - ink.dp(4f)
+        val trackHeight = trackBottom - trackTop
+        val thumbHeight = maxOf(ink.dp(24f), trackHeight * grid.height() / contentHeight)
+        val travel = (trackHeight - thumbHeight).coerceAtLeast(0f)
+        val top = trackTop + travel * (gridScroll.offset / gridScroll.max)
+        val right = grid.right - ink.dp(2f)
+        scrollbar.set(right - ink.dp(2f), top, right, top + thumbHeight)
+        keyPaint.color = palette.text
+        keyPaint.alpha = (scrollbarAlpha * 90).toInt()
+        canvas.drawRoundRect(scrollbar, ink.dp(1f), ink.dp(1f), keyPaint)
+        keyPaint.alpha = 255
+    }
+
+    private fun showScrollbar() {
+        when (scrollbarMode) {
+            SymbolScrollbar.HIDDEN -> return
+            SymbolScrollbar.ALWAYS -> {
+                scrollbarAlpha = 1f
+                invalidate()
+                return
+            }
+
+            SymbolScrollbar.AUTO -> Unit
+        }
+        removeCallbacks(hideScrollbar)
+        scrollbarAlpha = 1f
+        postDelayed(hideScrollbar, SCROLLBAR_HINT_MS)
+        invalidate()
     }
 
     private fun drawSide(canvas: Canvas) {
         ink.fill.color = palette.functionalKey
         canvas.drawRect(side, ink.fill)
         val cx = side.centerX()
-        val slots = sideSlots()
-        val slot = side.height() / slots
-        // 左手布局的返回在左下角，右列不再放
-        val first = if (leftColumn) 0 else 1
-        if (!leftColumn) ink.text(canvas, "返回", 16f, palette.text, cx, side.top + slot * 0.5f)
+        val slot = side.height() / 2
+        if (pressedAction == Action.DELETE) {
+            ink.fill.color = palette.accent
+            canvas.drawRect(side.left, side.top, side.right, side.top + slot, ink.fill)
+        }
         keyPaint.color = palette.text
-        KeyIcons.draw(canvas, Key.Backspace, cx, side.top + slot * (first + 0.5f), ink.dp(24f), keyPaint)
+        KeyIcons.draw(canvas, Key.Backspace, cx, side.top + slot * 0.5f, ink.dp(24f), keyPaint)
+        if (pressedAction == Action.LOCK) {
+            ink.fill.color = palette.accent
+            canvas.drawRect(side.left, side.top + slot, side.right, side.bottom, ink.fill)
+        }
         ink.icon(
-            canvas, if (locked) Icon.LOCK else Icon.UNLOCK, cx, side.top + slot * (first + 1.5f), 24f,
+            canvas, if (locked) Icon.LOCK else Icon.UNLOCK, cx, side.top + slot * 1.5f, 24f,
             if (locked) palette.brand else palette.text,
         )
-        for (i in 1 until slots) ink.line(canvas, side.left, side.top + slot * i, side.right, side.top + slot * i, palette.faint)
-    }
-
-    /** 右列几格：返回 / 删除 / 锁定，左手布局去掉返回。 */
-    private fun sideSlots() = if (leftColumn) 2 else 3
-
-    private fun drawLeftColumn(canvas: Canvas) {
-        ink.fill.color = palette.functionalKey
-        canvas.drawRect(categoryColumn, ink.fill)
-        canvas.drawRect(back, ink.fill)
-        categories.draw(canvas)
-        ink.line(canvas, back.left + ink.dp(12f), back.top, back.right - ink.dp(12f), back.top, palette.faint)
-        ink.text(canvas, "返回", 16f, palette.text, back.centerX(), back.centerY())
+        ink.line(canvas, side.left, side.top + slot, side.right, side.top + slot, palette.faint)
     }
 
     private fun drawBottom(canvas: Canvas) {
-        if (leftColumn) return drawLeftColumn(canvas)
         ink.fill.color = palette.functionalKey
         canvas.drawRect(bottom, ink.fill)
-        val keyLeft = bottom.right - ink.dp(BOTTOM_KEY_DP)
-        categories.setBounds(bottom.left, bottom.top, keyLeft, bottom.bottom)
-        categories.draw(canvas)
-        ink.line(canvas, keyLeft, bottom.top + ink.dp(12f), keyLeft, bottom.bottom - ink.dp(12f), palette.faint)
-        val cx = (keyLeft + bottom.right) / 2
+        val keyLeft = if (symbols) back.right else bottom.right - ink.dp(BOTTOM_KEY_DP)
         if (symbols) {
-            ink.icon(canvas, Icon.KEYBOARD, cx, bottom.centerY(), 24f, palette.text)
+            if (pressedAction == Action.BACK) {
+                ink.fill.color = palette.accent
+                canvas.drawRect(back, ink.fill)
+            }
+            val backEdge = if (returnSide == ReturnSide.RIGHT) back.left else back.right
+            ink.line(canvas, backEdge, bottom.top + ink.dp(12f), backEdge, bottom.bottom - ink.dp(12f), palette.faint)
+            ink.icon(canvas, Icon.BACK, back.centerX(), bottom.centerY() - ink.dp(6f), 20f, palette.text)
+            ink.text(canvas, "返回", 12f, palette.text, back.centerX(), bottom.centerY() + ink.dp(10f))
         } else {
+            if (pressedAction == Action.DELETE) {
+                ink.fill.color = palette.accent
+                canvas.drawRect(keyLeft, bottom.top, bottom.right, bottom.bottom, ink.fill)
+            }
+            ink.line(canvas, keyLeft, bottom.top + ink.dp(12f), keyLeft, bottom.bottom - ink.dp(12f), palette.faint)
             keyPaint.color = palette.text
-            KeyIcons.draw(canvas, Key.Backspace, cx, bottom.centerY(), ink.dp(24f), keyPaint)
+            KeyIcons.draw(canvas, Key.Backspace, (keyLeft + bottom.right) / 2, bottom.centerY(), ink.dp(24f), keyPaint)
         }
+        categories.draw(canvas)
     }
 
     override fun onTap(x: Float, y: Float) {
         when {
             !symbols && y < headerHeight -> top.indexAt(x)?.let { chooseTop(it) }
 
-            y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) ->
-                if (symbols) actions.closePanel() else actions.deleteBackward()
-
-            y > bottom.top || categoryColumn.contains(x, y) -> categories.indexAt(x, y)?.let(::chooseCategory)
-
             back.contains(x, y) -> actions.closePanel()
 
+            y > bottom.top -> {
+                if (symbols) categories.indexAt(x, y)?.let(::chooseCategory)
+                else if (x > bottom.right - ink.dp(BOTTOM_KEY_DP)) actions.deleteBackward()
+            }
+
             symbols && side.contains(x, y) -> {
-                val slot = ((y - side.top) / (side.height() / sideSlots())).toInt()
-                when (if (leftColumn) slot + 1 else slot) {
-                    0 -> actions.closePanel()
-                    1 -> actions.deleteBackward()
-                    else -> locked = !locked
-                }
+                val slot = ((y - side.top) / (side.height() / 2)).toInt()
+                if (slot == 0) actions.deleteBackward() else locked = !locked
             }
 
             grid.contains(x, y) -> tapGrid(x, y)
@@ -257,9 +366,14 @@ class CatalogPanel(
     }
 
     private fun chooseCategory(index: Int) {
+        if (index == categories.selected) return
+        if (symbols) symbolOffsets[categories.selected] = gridScroll.offset
         categories.selected = index
         if (symbols) symbolSection = index else emojiSection = index
         gridScroll.reset()
+        pendingScroll = if (symbols) symbolOffsets[index] else null
+        scrollbarHinted = false
+        invalidate()
     }
 
     /** 往后（[step] 为 1）或往前（-1）还有没有分类：表情的小类到头了可以跨到另一个大类。 */
@@ -293,7 +407,7 @@ class CatalogPanel(
         swipeDx = if (hasNeighbour(if (dx < 0) 1 else -1)) dx else dx / 3
     }
 
-    /** 拖过网格宽度的五分之一，或往左甩了一下，就换到相邻的分类。 */
+    /** 拖过网格宽度的五分之一，或往左甩了一下，就换到相邻分类。 */
     override fun onSwipeEnd(flungLeft: Boolean, cancelled: Boolean) {
         val dx = swipeDx
         swipeDx = 0f
@@ -313,6 +427,7 @@ class CatalogPanel(
         categories.selected = 0
         emojiSection = 0
         gridScroll.reset()
+        pendingScroll = null
     }
 
     /** 落在网格哪一格：条目与它的格子（视图坐标）。 */
@@ -323,7 +438,7 @@ class CatalogPanel(
         val cellWidth = grid.width() / columns
         val row = ((y - grid.top + gridScroll.offset) / rowHeight).toInt()
         val column = ((x - grid.left) / cellWidth).toInt().coerceIn(0, columns - 1)
-        val item = section?.items?.getOrNull(row * columns + column) ?: return null
+        val item = cells.getOrNull(row)?.firstOrNull { it.column == column }?.item ?: return null
         val top = grid.top + row * rowHeight - gridScroll.offset
         cell.set(grid.left + cellWidth * column, top, grid.left + cellWidth * (column + 1), top + rowHeight)
         return item
@@ -350,6 +465,20 @@ class CatalogPanel(
     private fun release() {
         if (pressed == null) return
         pressed = null
+        invalidate()
+    }
+
+    private fun actionAt(x: Float, y: Float): Action? = when {
+        back.contains(x, y) -> Action.BACK
+        symbols && side.contains(x, y) ->
+            if (((y - side.top) / (side.height() / 2)).toInt() == 0) Action.DELETE else Action.LOCK
+        !symbols && y > bottom.top && x > bottom.right - ink.dp(BOTTOM_KEY_DP) -> Action.DELETE
+        else -> null
+    }
+
+    private fun releaseAction() {
+        if (pressedAction == null) return
+        pressedAction = null
         invalidate()
     }
 
@@ -396,17 +525,30 @@ class CatalogPanel(
             return true
         }
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> press(event.x, event.y)
-            MotionEvent.ACTION_MOVE ->
-                if (hypot(event.x - downX, event.y - downY) > ink.dp(SLOP_DP)) release()
+            MotionEvent.ACTION_DOWN -> {
+                press(event.x, event.y)
+                pressedAction = actionAt(event.x, event.y)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (hypot(event.x - downX, event.y - downY) > ink.dp(SLOP_DP)) {
+                    release()
+                    releaseAction()
+                }
+                if (grid.contains(event.x, event.y) && gridScroll.max > 0f) showScrollbar()
+            }
         }
         val handled = super.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) release()
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            release()
+            releaseAction()
+        }
         return handled
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        removeCallbacks(hideScrollbar)
         if (popup.showing) popup.finish()
     }
 
@@ -430,26 +572,40 @@ class CatalogPanel(
         )
     }
 
+    private data class Cell(val item: String, val column: Int)
+
     private companion object {
         const val BOTTOM_DP = 52f
         const val BOTTOM_KEY_DP = 60f
-
-        /** 手指移出这么远就算拖动，收起放大的格子。 */
         const val SLOP_DP = 10f
-
-        /** 符号面板右边功能列（左手布局另有左边分类列）占整宽的几分之一。 */
         const val SIDE_FRACTION = 5.5f
-
-        /** 符号一格至少这么宽，六格放不下就排四格。 */
-        const val MIN_CELL_DP = 40f
-
-        /** 横滑超过网格宽度的几分之一就换分类。 */
+        const val MIN_CELL_DP = 36f
         const val SWIPE_FRACTION = 5f
+        const val SCROLLBAR_HINT_MS = 1000L
 
-        // 面板每次打开都新建，停在哪一类、锁没锁记在这里
+        val SYMBOL_PAIRS = mapOf(
+            "(" to ")", ")" to "(",
+            "[" to "]", "]" to "[",
+            "{" to "}", "}" to "{",
+            "<" to ">", ">" to "<",
+            "（" to "）", "）" to "（",
+            "【" to "】", "】" to "【",
+            "｛" to "｝", "｝" to "｛",
+            "［" to "］", "］" to "［",
+            "《" to "》", "》" to "《",
+            "〈" to "〉", "〉" to "〈",
+            "「" to "」", "」" to "「",
+            "『" to "』", "』" to "『",
+            "〔" to "〕", "〕" to "〔",
+            "“" to "”", "”" to "“",
+            "‘" to "’", "’" to "‘",
+        )
+
+        // 面板每次打开都新建，停在哪一类、锁没锁、各类滚到哪里记在这里
         var symbolSection = 0
         var emojiTop = 0
         var emojiSection = 0
         var locked = false
+        val symbolOffsets = mutableMapOf<Int, Float>()
     }
 }

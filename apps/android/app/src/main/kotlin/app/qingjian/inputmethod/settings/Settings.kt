@@ -23,6 +23,22 @@ data class Settings(
     val keyPopup: Boolean,
     /** 键面字号档（#826），与候选字号分开。 */
     val keyTextSize: TextSize,
+    /** 符号面板密度：列数、可见行数与字号联动。 */
+    val symbolDensity: SymbolDensity,
+    /** 主键盘底排：谷歌合并入口或经典分置入口。 */
+    val bottomRowPreset: BottomRowPreset,
+    /** 数字键盘与完整符号面板的返回位置。 */
+    val returnSide: ReturnSide,
+    /** 键面角标、大小写与 Shift 锁定指示的整体风格。 */
+    val keyStyle: KeyStyle,
+    /** Shift 再点一次立即锁定，或 350ms 内双击锁定。 */
+    val shiftLockMode: ShiftLockMode,
+    /** 逗号、句号键旁显示另一半角标。 */
+    val punctuationHints: Boolean,
+    /** 符号面板滚动条：自动提示、常显或隐藏。 */
+    val symbolScrollbar: SymbolScrollbar,
+    /** 符号面板把相邻括号、引号作为一对排版。 */
+    val symbolPairLayout: Boolean,
     /** 候选出繁体（字形按 [InputOptions.traditionalVariant]）。 */
     val traditional: Boolean,
     /** 上次用的语言与中英键的另一边（[app.qingjian.inputmethod.service.input.Language] 的名字），没记过为 null。 */
@@ -36,7 +52,9 @@ data class Settings(
     val swipeInput: Boolean,
     /** 在键上往下一划上屏键上角标的数字或符号（缺省开），不用长按出气泡。 */
     val flickSymbols: Boolean,
-    /** 自定义的字母键角标符号（字母 → 符号，没改过为空）；下滑出符号与键面角标都用这份。 */
+    /** 角标输入方向：角标手势或上滑；删除键清空与双拼 Shift 始终上滑。 */
+    val flickDirection: FlickDirection,
+    /** 自定义的字母键角标符号（字母 → 符号，没改过为空）；角标手势出符号与键面角标都用这份。 */
     val keyHints: Map<Char, String>,
     /** 长按字母键不滑直接抬手出大写（缺省关，出角标符号）；气泡照样弹，滑着选不受影响。 */
     val longPressUpper: Boolean,
@@ -44,8 +62,6 @@ data class Settings(
     val flickClear: Boolean,
     /** 按住空格左右滑逐字挪光标（缺省开）；关了空格上横滑不响应。 */
     val spaceCursor: Boolean,
-    /** 键位排法：缺省是 [Arrangement.STANDARD]，另一套挪动了几个键的位置，见 [Arrangement]。 */
-    val arrangement: Arrangement,
     /** 双拼方案（Core 的方案名，同 PC 的 `[general] shuangpin`），键盘选「双拼」时用。 */
     val shuangpinScheme: String,
     /** 双拼的 preedit 显示敲的键，不展开成全拼（同 PC 的 `shuangpin_raw_preedit`）。 */
@@ -86,12 +102,6 @@ data class Settings(
 ) {
     enum class Layout { QWERTY, NINE_KEY, ZHUYIN, SHUANGPIN, WUBI }
 
-    /**
-     * 键位排法。改了按键位置的放进另一套，缺省那套一直不变（肌肉记忆）：
-     * [LEFT_THUMB] 让左手大拇指顺手：符号面板分类列放左边、「返回」在左下角。
-     */
-    enum class Arrangement { STANDARD, LEFT_THUMB }
-
     companion object {
         const val KEY_LAYOUT = "layout"
         const val KEY_HEIGHT = "height_percent"
@@ -102,6 +112,14 @@ data class Settings(
         const val KEY_HAPTIC_STRENGTH = "haptic_strength"
         const val KEY_POPUP = "key_popup"
         const val KEY_KEY_TEXT_SIZE = "key_text_size"
+        const val KEY_SYMBOL_DENSITY = "symbol_density"
+        const val KEY_BOTTOM_ROW_PRESET = "bottom_row_preset"
+        const val KEY_RETURN_SIDE = "return_side"
+        const val KEY_KEY_STYLE = "key_style"
+        const val KEY_SHIFT_LOCK_MODE = "shift_lock_mode"
+        const val KEY_PUNCTUATION_HINTS = "punctuation_hints"
+        const val KEY_SYMBOL_SCROLLBAR = "symbol_scrollbar"
+        const val KEY_SYMBOL_PAIR_LAYOUT = "symbol_pair_layout"
         const val KEY_TRADITIONAL = "traditional"
         const val KEY_LANGUAGE = "language"
         const val KEY_PARTNER = "language_partner"
@@ -109,11 +127,11 @@ data class Settings(
         const val KEY_VOICE_HOLD_SPACE = "voice_hold_space"
         const val KEY_SWIPE_INPUT = "swipe_input"
         const val KEY_FLICK_SYMBOLS = "flick_symbols"
+        const val KEY_FLICK_DIRECTION = "flick_direction"
         const val KEY_KEY_HINTS = "key_hints"
         const val KEY_LONG_PRESS_UPPER = "long_press_upper"
         const val KEY_SPACE_CURSOR = "space_cursor"
         const val KEY_FLICK_CLEAR = "flick_clear"
-        const val KEY_ARRANGEMENT = "arrangement"
         const val KEY_SHUANGPIN = "shuangpin_scheme"
         const val KEY_SHUANGPIN_RAW = "shuangpin_raw_preedit"
         const val KEY_SHUANGPIN_HINTS = "shuangpin_hints"
@@ -192,7 +210,7 @@ data class Settings(
             preferences(context).edit().putString(KEY_KEY_HINTS, json).apply()
         }
 
-        /** 下滑符号的命名方案（方案名 → 键 → 符号），存成 JSON。 */
+        /** 角标手势符号的命名方案（方案名 → 键 → 符号），存成 JSON。 */
         fun parseHintSchemes(json: String?): Map<String, Map<Char, String>> = runCatching {
             val obj = org.json.JSONObject(json ?: "{}")
             obj.keys().asSequence().map { it to parseKeyHints(obj.getJSONObject(it).toString()) }.toMap()
@@ -238,6 +256,14 @@ data class Settings(
                 hapticStrength = HapticStrength.of(prefs.getString(KEY_HAPTIC_STRENGTH, null)),
                 keyPopup = prefs.getBoolean(KEY_POPUP, true),
                 keyTextSize = TextSize.of(prefs.getString(KEY_KEY_TEXT_SIZE, null)),
+                symbolDensity = SymbolDensity.of(prefs.getString(KEY_SYMBOL_DENSITY, null)),
+                bottomRowPreset = BottomRowPreset.of(prefs.getString(KEY_BOTTOM_ROW_PRESET, null)),
+                returnSide = ReturnSide.of(prefs.getString(KEY_RETURN_SIDE, null)),
+                keyStyle = KeyStyle.of(prefs.getString(KEY_KEY_STYLE, null)),
+                shiftLockMode = ShiftLockMode.of(prefs.getString(KEY_SHIFT_LOCK_MODE, null)),
+                punctuationHints = prefs.getBoolean(KEY_PUNCTUATION_HINTS, true),
+                symbolScrollbar = SymbolScrollbar.of(prefs.getString(KEY_SYMBOL_SCROLLBAR, null)),
+                symbolPairLayout = prefs.getBoolean(KEY_SYMBOL_PAIR_LAYOUT, true),
                 traditional = prefs.getBoolean(KEY_TRADITIONAL, false),
                 language = prefs.getString(KEY_LANGUAGE, null),
                 partner = prefs.getString(KEY_PARTNER, null),
@@ -245,12 +271,11 @@ data class Settings(
                 voiceHoldSpace = prefs.getBoolean(KEY_VOICE_HOLD_SPACE, true),
                 swipeInput = prefs.getBoolean(KEY_SWIPE_INPUT, false),
                 flickSymbols = prefs.getBoolean(KEY_FLICK_SYMBOLS, true),
+                flickDirection = FlickDirection.of(prefs.getString(KEY_FLICK_DIRECTION, null)),
                 keyHints = parseKeyHints(prefs.getString(KEY_KEY_HINTS, null)),
                 longPressUpper = prefs.getBoolean(KEY_LONG_PRESS_UPPER, false),
                 flickClear = prefs.getBoolean(KEY_FLICK_CLEAR, true),
                 spaceCursor = prefs.getBoolean(KEY_SPACE_CURSOR, true),
-                arrangement = Arrangement.entries.firstOrNull { it.name == prefs.getString(KEY_ARRANGEMENT, null) }
-                    ?: Arrangement.STANDARD,
                 shuangpinScheme = prefs.getString(KEY_SHUANGPIN, null) ?: DEFAULT_SHUANGPIN,
                 shuangpinRawPreedit = prefs.getBoolean(KEY_SHUANGPIN_RAW, false),
                 shuangpinHints = prefs.getBoolean(KEY_SHUANGPIN_HINTS, true),

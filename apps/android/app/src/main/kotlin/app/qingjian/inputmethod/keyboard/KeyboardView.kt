@@ -13,6 +13,7 @@ import app.qingjian.inputmethod.keyboard.layout.KeySlot
 import app.qingjian.inputmethod.keyboard.layout.KeyboardMetrics
 import app.qingjian.inputmethod.keyboard.paint.KeyPainter
 import app.qingjian.inputmethod.popup.ChoicePopup
+import app.qingjian.inputmethod.settings.FlickDirection
 import app.qingjian.inputmethod.settings.Settings
 import app.qingjian.inputmethod.theme.Palette
 import kotlin.math.abs
@@ -20,7 +21,7 @@ import kotlin.math.hypot
 
 /**
  * 自绘键盘。多指各自跟踪（快打时前一指没抬后一指已落），抬起时出键；退格长按连发；
- * 九宫格的数字键长按弹气泡选字母 / 数字；开着「上滑输入」时在键上往上一划出长按的那一项（键面角标或数字）；
+ * 九宫格的数字键长按弹气泡选字母 / 数字；开着「角标输入」时按所选方向划出长按的那一项（键面角标或数字）；
  * 全键盘拼音与英文键盘开着「滑行输入」时，落在字母键上的手指挪开够远就是滑行（[SwipeTrail]）。
  * 顶排的按键气泡要画到候选条上，父容器得关 clipChildren。
  */
@@ -74,7 +75,7 @@ class KeyboardView(
         settings.heightPercent,
         palette.keyRadius,
     )
-    private val painter = KeyPainter(palette, metrics, settings.keyTextSize.scale)
+    private val painter = KeyPainter(palette, metrics, settings.keyTextSize.scale, settings.keyStyle, settings.punctuationHints)
     private val side = SideColumn(metrics.density) { item ->
         tapFeedback()
         listener.onSideItem(item)
@@ -126,9 +127,9 @@ class KeyboardView(
     private val spaceHold = Runnable { onSpaceHold() }
 
     /**
-     * 可能是划出角标符号的那根手指与它落下的键（[Key.flick]，开着「上滑输入」时）；-1 是没在看。
-     * 往下划过 [FLICK_DP] 且一路都在往下的扇形里（[FLICK_SLOPE]）就 [flickArmed]，抬手出角标的字，不出键本身、也不算滑行；
-     * 中途偏出扇形就 [flickBroken]，这一笔不再当下滑。
+     * 可能是划出角标符号的那根手指与它落下的键（[Key.flick]，开着「角标输入」时）；-1 是没在看。
+     * 按所选方向划过 [FLICK_DP] 且一路都在对应扇形里（[FLICK_SLOPE]）就 [flickArmed]，抬手出角标的字，不出键本身、也不算滑行；
+     * 中途偏出扇形就 [flickBroken]，这一笔不再当角标手势。
      */
     private var flickPointer = -1
     private var flickSlot: KeySlot? = null
@@ -137,7 +138,7 @@ class KeyboardView(
     private var flickArmed = false
     private var flickBroken = false
 
-    /** 角标符号键往下滑出符号；删除键清空与双拼 Shift 仍往上划。 */
+    /** 角标符号键按设置上滑或下滑；删除键清空与双拼 Shift 仍往上划。 */
     private var flickDown = false
 
     /** 这一套键位能不能滑行（全键盘拼音与英文键盘，服务按当前键盘设）；还要设置里开着「滑行输入」。 */
@@ -147,7 +148,7 @@ class KeyboardView(
 
     private val trail = SwipeTrail(palette, resources.displayMetrics.density)
 
-    /** Shift 亮着字母画成大写，锁定时 Shift 键上另画一道横线。 */
+    /** Shift 亮着字母画成大写；锁定指示按键面风格画短横或圆点。 */
     var shift: ShiftState
         get() = painter.shift
         set(value) {
@@ -373,16 +374,17 @@ class KeyboardView(
         (settings.flickSymbols && key.flick != null) ||
         (settings.flickClear && key == Key.Backspace)
 
-    /** 符号键（带角标的字母键与带下滑字的标点键，双拼 Shift 键除外）往下滑出符号；删除键清空与双拼 Shift 仍往上划。 */
+    /** 符号键（带角标的字母键与带角标的标点键，双拼 Shift 键除外）按设置上滑或下滑出符号；删除键清空与双拼 Shift 仍往上划。 */
     private fun flickGoesDown(key: Key) = settings.flickSymbols &&
+        settings.flickDirection == FlickDirection.DOWN &&
         ((key as? Key.Letter)?.let { !it.flickShift && it.flick != null } == true ||
             (key as? Key.Text)?.flick != null)
 
     /**
      * 划出角标符号的那根手指挪动：只看方向不看落在哪一列，单手拇指划出的斜线也算（#882）。
-     * 一离开按下的那一点就得在手势方向的扇形里，符号键往下划够 [FLICK_DP] 算下滑（删除键清空与双拼 Shift 仍往上）；
-     * 中途偏出扇形（横着走、逆着方向、拐弯）就作废，交给滑行（[SwipeTrail]）或点按，所以跨键的滑行不会被当成下滑。
-     * 刚顺着方向走就撤掉等着的长按：慢慢往斜下划时长按先到点弹出气泡，手指再一歪就选上了气泡左边的项。
+     * 一离开按下的那一点就得在手势方向的扇形里，符号键按所选方向划够 [FLICK_DP] 才算（删除键清空与双拼 Shift 仍往上）；
+     * 中途偏出扇形（横着走、逆着方向、拐弯）就作废，交给滑行（[SwipeTrail]）或点按，所以跨键的滑行不会被当成角标手势。
+     * 刚顺着方向走就撤掉等着的长按：慢慢划时长按先到点弹出气泡，手指再一歪就选上了气泡左边的项。
      */
     private fun trackFlick(event: MotionEvent) {
         if (flickSlot == null || flickBroken) return

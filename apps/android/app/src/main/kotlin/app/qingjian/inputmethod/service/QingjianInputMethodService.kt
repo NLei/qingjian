@@ -195,6 +195,7 @@ class QingjianInputMethodService :
             if (gameSettings?.glosses == false) options.copy(learningLanguage = InputOptions.LEARNING_OFF) else options
         }
         composer.englishCandidates = settings.englishCandidates
+        composer.shiftLockMode = settings.shiftLockMode
         engine.setAppearance(settings.theme, settings.textSize.scale)
         cloud.sync(settings)
         // 布局没变时 layout 的 setter 不会重设方案，双拼方案、混输这些改了也得补上
@@ -368,27 +369,28 @@ class QingjianInputMethodService :
         keyboard.languageChoice = composer.language.ordinal
         keyboard.enterLabel = editor?.enterLabel ?: enterLabel
         val fullWidth = composer.options.fullWidthPunctuation
+        val layoutOptions = KeyboardLayout.Options(settings.bottomRowPreset, settings.returnSide)
         // 滑行只给拼音全键盘与英文键盘（常用语编辑条的英文键盘也算）：双拼、五笔、日语的字母不是这样拼词的
         keyboard.swipeLayout = composer.page == Composer.Page.LETTERS && (
             editor?.lettersOnly == true || (!composer.nineKey && !composer.zhuyin && !composer.shuangpin && !composer.wubi && !composer.japanese)
         )
-        // 自定义角标符号：字母键的角标按设置覆盖（下滑出的字与键面一起换）
+        // 自定义角标符号：字母键的角标按设置覆盖（角标手势出的字与键面一起换）
         fun setRows(rows: List<List<Key>>, side: Boolean = false) =
             keyboard.setRows(KeyboardLayout.withKeyHints(rows, settings.keyHints), side)
         when {
-            composer.page == Composer.Page.NUMBERS -> setRows(KeyboardLayout.numbers(), side = true)
-            composer.page == Composer.Page.SYMBOLS -> setRows(KeyboardLayout.symbols(composer.chinese, fullWidth))
+            composer.page == Composer.Page.NUMBERS -> setRows(KeyboardLayout.numbers(layoutOptions), side = true)
+            composer.page == Composer.Page.SYMBOLS -> setRows(KeyboardLayout.symbols(composer.chinese, fullWidth, layoutOptions))
             // 常用语的输入码只收字母，九宫格、注音打不出来，换成英文全键盘
-            editor?.lettersOnly == true -> setRows(KeyboardLayout.qwerty(chinese = false))
-            composer.nineKey -> setRows(KeyboardLayout.nineKey(), side = true)
-            composer.zhuyin -> setRows(KeyboardLayout.zhuyin(fullWidth))
+            editor?.lettersOnly == true -> setRows(KeyboardLayout.qwerty(chinese = false, options = layoutOptions))
+            composer.nineKey -> setRows(KeyboardLayout.nineKey(layoutOptions), side = true)
+            composer.zhuyin -> setRows(KeyboardLayout.zhuyin(fullWidth, layoutOptions))
             composer.shuangpin -> setRows(
                 KeyboardLayout.shuangpin(
                     Shuangpin.keycaps(composer.shuangpinScheme), composer.shuangpinScheme, fullWidth,
-                    hints = settings.shuangpinHints,
+                    hints = settings.shuangpinHints, options = layoutOptions,
                 ),
             )
-            else -> setRows(KeyboardLayout.qwerty(composer.chinese, composer.japanese, fullWidth))
+            else -> setRows(KeyboardLayout.qwerty(composer.chinese, composer.japanese, fullWidth, layoutOptions))
         }
         showSideItems(emptyList())
     }

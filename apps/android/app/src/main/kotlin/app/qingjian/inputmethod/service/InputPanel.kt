@@ -100,7 +100,10 @@ class InputPanel(
             PanelKind.TOOLBAR -> ToolbarPanel(context, palette, actions, header, settings.toolbar)
             PanelKind.SYMBOLS, PanelKind.EMOJI -> CatalogPanel(
                 context, palette, actions, header, kind,
-                leftThumb = settings.arrangement == Settings.Arrangement.LEFT_THUMB,
+                density = settings.symbolDensity,
+                returnSide = settings.returnSide,
+                scrollbarMode = settings.symbolScrollbar,
+                pairLayout = settings.symbolPairLayout,
             )
             PanelKind.CANDIDATES -> CandidateGrid(context, palette, actions, header, settings.textSize.scale)
             PanelKind.CLIPBOARD, PanelKind.PHRASES -> ClipboardPanel(context, palette, actions, header, phrasesFirst = kind == PanelKind.PHRASES)

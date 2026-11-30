@@ -5,13 +5,20 @@ import android.view.View
 import app.qingjian.inputmethod.R
 import app.qingjian.inputmethod.keyboard.HapticStrength
 import app.qingjian.inputmethod.settings.BottomAction
+import app.qingjian.inputmethod.settings.BottomRowPreset
+import app.qingjian.inputmethod.settings.FlickDirection
 import app.qingjian.inputmethod.settings.GameKeyboard
+import app.qingjian.inputmethod.settings.KeyStyle
+import app.qingjian.inputmethod.settings.ReturnSide
 import app.qingjian.inputmethod.settings.Settings
+import app.qingjian.inputmethod.settings.ShiftLockMode
+import app.qingjian.inputmethod.settings.SymbolDensity
+import app.qingjian.inputmethod.settings.SymbolScrollbar
 import app.qingjian.inputmethod.theme.TextSize
 
 /**
  * 键盘二级页：管键盘本身——尺寸（高度、全面屏适配与两个角）、按键（震动、键面字号、气泡、青简图标、符号面板布局）、
- * 手势（滑行、下滑出符号与符号自定义、空格挪光标、长按空格说话、换语言保留中文），另有游戏键盘一页。改了马上写设置，开着的键盘跟着重建。
+ * 手势（滑行、角标手势出符号与符号自定义、空格挪光标、长按空格说话、换语言保留中文），另有游戏键盘一页。改了马上写设置，开着的键盘跟着重建。
  */
 class KeyboardSettingsActivity : PageActivity() {
     override val title = R.string.page_keyboard
@@ -37,8 +44,64 @@ class KeyboardSettingsActivity : PageActivity() {
             ui.group(
                 R.string.section_keys,
                 hapticRow(settings),
+                ui.segmentedRow(
+                    R.string.bottom_row_preset_title,
+                    BottomRowPreset.entries.map { getString(it.label) },
+                    settings.bottomRowPreset.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_BOTTOM_ROW_PRESET, BottomRowPreset.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.segmentedRow(
+                    R.string.key_style_title,
+                    KeyStyle.entries.map { getString(it.label) },
+                    settings.keyStyle.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_KEY_STYLE, KeyStyle.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.segmentedRow(
+                    R.string.return_side_title,
+                    ReturnSide.entries.map { getString(it.label) },
+                    settings.returnSide.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_RETURN_SIDE, ReturnSide.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.segmentedRow(
+                    R.string.shift_lock_title,
+                    ShiftLockMode.entries.map { getString(it.label) },
+                    settings.shiftLockMode.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_SHIFT_LOCK_MODE, ShiftLockMode.entries[it].key).apply()
+                    rebuild()
+                },
                 ui.segmentedRow(R.string.key_text_size_title, TextSize.entries.map { getString(it.label) }, settings.keyTextSize.ordinal) {
                     prefs.edit().putString(Settings.KEY_KEY_TEXT_SIZE, TextSize.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.toggle(R.string.punctuation_hints_title, R.string.punctuation_hints_note, settings.punctuationHints) {
+                    prefs.edit().putBoolean(Settings.KEY_PUNCTUATION_HINTS, it).apply()
+                    rebuild()
+                },
+                ui.segmentedRow(
+                    R.string.symbol_density_title,
+                    SymbolDensity.entries.map { getString(it.label) },
+                    settings.symbolDensity.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_SYMBOL_DENSITY, SymbolDensity.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.segmentedRow(
+                    R.string.symbol_scrollbar_title,
+                    SymbolScrollbar.entries.map { getString(it.label) },
+                    settings.symbolScrollbar.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_SYMBOL_SCROLLBAR, SymbolScrollbar.entries[it].key).apply()
+                    rebuild()
+                },
+                ui.toggle(R.string.symbol_pair_layout_title, R.string.symbol_pair_layout_note, settings.symbolPairLayout) {
+                    prefs.edit().putBoolean(Settings.KEY_SYMBOL_PAIR_LAYOUT, it).apply()
                     rebuild()
                 },
                 ui.toggle(R.string.popup_title, R.string.popup_note, settings.keyPopup) {
@@ -48,13 +111,19 @@ class KeyboardSettingsActivity : PageActivity() {
                     prefs.edit().putBoolean(Settings.KEY_TOOLBAR_LOGO, it).apply()
                     rebuild()
                 },
-                arrangementPicker(settings),
-                footer = R.string.arrangement_note,
             ),
             ui.group(
                 R.string.section_gestures,
                 ui.toggle(R.string.swipe_input_title, R.string.swipe_input_note, settings.swipeInput) {
                     prefs.edit().putBoolean(Settings.KEY_SWIPE_INPUT, it).apply()
+                },
+                ui.segmentedRow(
+                    R.string.flick_direction_title,
+                    FlickDirection.entries.map { getString(it.label) },
+                    settings.flickDirection.ordinal,
+                ) {
+                    prefs.edit().putString(Settings.KEY_FLICK_DIRECTION, FlickDirection.entries[it].key).apply()
+                    rebuild()
                 },
                 ui.toggle(R.string.flick_symbols_title, R.string.flick_symbols_note, settings.flickSymbols) {
                     prefs.edit().putBoolean(Settings.KEY_FLICK_SYMBOLS, it).apply()
@@ -129,16 +198,6 @@ class KeyboardSettingsActivity : PageActivity() {
             // 两边不能一样：选了另一边正放着的，就把这边原来的换过去
             if (picked == other && picked != BottomAction.NONE) editor.putString(otherKey, current.name)
             editor.apply()
-            rebuild()
-        }
-    }
-
-    /** 符号面板的排法：默认一套不动，另一套改了几个键的位置（见 [Settings.Arrangement]），键盘功能面板里也能切。 */
-    private fun arrangementPicker(settings: Settings): View {
-        val names = listOf(R.string.arrangement_standard, R.string.arrangement_left_thumb).map(::getString)
-        val selected = settings.arrangement.ordinal
-        return ui.picker(R.string.arrangement_title, names[selected], names, selected) {
-            prefs.edit().putString(Settings.KEY_ARRANGEMENT, Settings.Arrangement.entries[it].name).apply()
             rebuild()
         }
     }

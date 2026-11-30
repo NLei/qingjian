@@ -54,7 +54,7 @@ sealed class Key(val label: String, val weight: Float = 1f) {
     /**
      * 直接上屏的标点、数字、符号。[punct] 不为空的是中文键盘的标点键：上屏前交 Core 按设置转全角或保持半角
      * （键上印的 [text] 只是样子，见 [KeyboardLayout.punct]）。
-     * [flickChar] 不为空的键往下滑出这个字（中文逗号句号滑出半角、英文反之），长按气泡里两个都能选。
+     * [flickChar] 不为空的键按所选方向划出这个字（中文逗号句号滑出半角、英文反之），长按气泡里两个都能选。
      */
     class Text(val text: String, weight: Float = 1f, val punct: Char? = null, val flickChar: String? = null) : Key(text, weight) {
         override val choices: List<String> get() = if (flickChar == null) emptyList() else listOf(text, flickChar)

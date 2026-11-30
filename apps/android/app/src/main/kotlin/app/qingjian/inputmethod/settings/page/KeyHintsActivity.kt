@@ -15,7 +15,7 @@ import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.settings.Settings
 
 /**
- * 下滑符号页：拼音全键盘的字母键在这里设自己的角标符号，键盘设置里开着「下滑输入」时，
+ * 角标符号页：拼音全键盘的字母键在这里设自己的角标符号，键盘设置里开着「角标输入」时，
  * 字母键往下一划就出这个符号（键面角标一起换）。每个键显示当前生效的符号：灰字是青简缺省、
  * 蓝字是已自定义，一眼看到最终效果。改了马上写设置，开着的键盘跟着重建。
  */
@@ -58,7 +58,7 @@ class KeyHintsActivity : PageActivity() {
         )
     }
 
-    /** 输个名字，把当前的下滑符号组合存成方案；同名覆盖。 */
+    /** 输个名字，把当前的角标符号组合存成方案；同名覆盖。 */
     private fun saveSchemeDialog(hints: Map<Char, String>) {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT
@@ -100,7 +100,7 @@ class KeyHintsActivity : PageActivity() {
             .show()
     }
 
-    /** 一排键：与键盘同一排布，键面画字母，下面一行是当前生效的下滑符号。 */
+    /** 一排键：与键盘同一排布，键面画字母，下面一行是当前生效的角标符号。 */
     private fun row(letters: String, hints: Map<Char, String>): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         setPadding(0, ui.dp(4), 0, ui.dp(4))
@@ -184,7 +184,7 @@ class KeyHintsActivity : PageActivity() {
         /** 自定义键的标记色：缺省灰字、改过的蓝字（深浅主题下都看得清）。 */
         private val CUSTOMIZED_COLOR = 0xFF3B82F6.toInt()
 
-        /** 谷歌拼音的下滑方案（q1…p0、a@ s* d+ f- g= h/ j# k( l)、z、 x: c" v? b! n~ m.）。 */
+        /** 谷歌拼音的角标方案（q1…p0、a@ s* d+ f- g= h/ j# k( l)、z、 x: c" v? b! n~ m.）。 */
         private fun googleScheme(): Map<Char, String> = buildMap {
             "qwertyuiop".forEachIndexed { i, char -> put(char, "1234567890"[i].toString()) }
             "asdfghjkl".forEachIndexed { i, char -> put(char, "@*+-=/#()"[i].toString()) }

@@ -2,6 +2,7 @@ package app.qingjian.inputmethod.service.input
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import app.qingjian.inputmethod.core.Engine
@@ -12,6 +13,7 @@ import app.qingjian.inputmethod.keyboard.ShiftState
 import app.qingjian.inputmethod.keyboard.layout.Key
 import app.qingjian.inputmethod.keyboard.layout.KeyboardLayout
 import app.qingjian.inputmethod.settings.Settings
+import app.qingjian.inputmethod.settings.ShiftLockMode
 import kotlin.math.abs
 
 /**
@@ -92,6 +94,12 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     /** 长按挑语言时另一边固定是中文（缺省开）；关了就是「当前语言 ↔ 挑的那种」，见 [chooseLanguage]。 */
     var keepChinese = true
+
+    /** Shift 再点一次立即锁定，或 350ms 内双击锁定。 */
+    var shiftLockMode = ShiftLockMode.IMMEDIATE
+
+    /** 双击锁定模式记上次点 Shift 的时刻。 */
+    private var lastShiftTap = 0L
 
     val chinese: Boolean get() = language == Language.CHINESE
 
@@ -548,13 +556,20 @@ class Composer(private val engine: Engine, private val host: Host) {
      */
     private fun settle() = if (zhuyin) selectFirst() else apply(engine.commitRaw())
 
-    /** 点 Shift：灭 → 单次（打一个字母回小写）；再点一次 → 锁定（不限时间，同谷歌拼音）；锁定时点 → 灭。 */
+    /** 点 Shift：灭 → 单次（打一个字母回小写）；立即锁定模式再点一次 → 锁定，双击模式 350ms 内再点 → 锁定；锁定时点 → 灭。 */
     private fun toggleShift() {
+        val now = SystemClock.uptimeMillis()
         host.shift = when (host.shift) {
             ShiftState.OFF -> ShiftState.ONCE
-            ShiftState.ONCE -> ShiftState.LOCKED
+            ShiftState.ONCE -> when (shiftLockMode) {
+                ShiftLockMode.IMMEDIATE -> ShiftState.LOCKED
+                ShiftLockMode.DOUBLE_TAP ->
+                    if (now - lastShiftTap < DOUBLE_TAP_MS) ShiftState.LOCKED else ShiftState.OFF
+            }
+
             ShiftState.LOCKED -> ShiftState.OFF
         }
+        lastShiftTap = now
     }
 
     /** 出过一个字母：单次的 Shift 熄掉，锁定的留着。 */
@@ -679,6 +694,9 @@ class Composer(private val engine: Engine, private val host: Host) {
 
     private companion object {
         const val SEPARATOR_DIGIT = '1'
+
+        /** 双击锁定 Shift 的间隔。 */
+        const val DOUBLE_TAP_MS = 350L
 
         /** 云联想给的光标前后文：Engine 会按观察窗口再裁（前 64、后 32）。 */
         const val SURROUNDING_BEFORE = 64

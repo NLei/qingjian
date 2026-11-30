@@ -54,6 +54,7 @@ adb logcat -s qingjian        # Rust 侧日志
 装好后打开「青简」，按页面上两步启用并切换输入法。
 
 `./gradlew assembleRelease` 出 release 包；版本号取自 `core/Cargo.toml`，签名用的环境变量与发版流程见 [docs/notes/release.md](../../docs/notes/release.md)。
+个人改造版的 release 固定使用 `app.qingjian.inputmethod.mod` 与应用名「青简改造版」，与官方版并排安装；签名密钥库与密码不进入仓库。
 
 Rust 侧在本机就能测：`cargo test -p qingjian-android`。
 

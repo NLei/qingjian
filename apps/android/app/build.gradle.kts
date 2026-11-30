@@ -54,6 +54,7 @@ android {
             versionNameSuffix = "-test"
         }
         release {
+            applicationIdSuffix = ".mod"
             isMinifyEnabled = false
             if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
         }
@@ -70,6 +71,8 @@ android {
     }
     // 调试版并排装：应用名换「青简测试」（见 src/sideBySide/res）
     sourceSets["debug"].res.srcDir("src/sideBySide/res")
+    // 个人改造版并排装：应用名与系统输入法名称和官方版区分
+    sourceSets["release"].res.srcDir("src/release/res")
 }
 
 kotlin {
